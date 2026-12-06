@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+version=0.1.0
+
+usage() {
+    cat <<'EOF'
+Usage: vision [options] [file, directory, or URL ...]
+
+Play images and videos on the active Linux virtual console. Run vision
+without media to open the player, or press ? during playback for keys.
+
+  --software          Use the software KMS renderer
+  --connector NAME    Choose a display connector, such as HDMI-A-1
+  --device PATH       Choose a DRM device, such as /dev/dri/card0
+  --mode MODE         Display mode (preferred, highest, or WxH[@Hz])
+  --loop              Repeat the playlist
+  --shuffle           Shuffle the playlist
+  --slideshow SEC     Advance still images after SEC seconds
+  --start TIME        Start at seconds, MM:SS, or HH:MM:SS
+  --playlist FILE     Add an M3U, PLS, or other mpv playlist
+  --mute              Start muted
+  --sub-file FILE     Load an external subtitle track
+  --audio-file FILE   Load an external audio track
+  --hwdec MODE        Set mpv hardware decoding, such as auto or no
+  --log-file FILE     Save the mpv playback log
+  --check             Show console and DRM diagnostics
+  -V, --version       Print the vision version
+  -h, --help          Show this help
+  --                  Treat following arguments as media paths
+EOF
+}
+
+fail() {
+    printf 'vision: %s\n' "$1" >&2
+    exit 1
+}
+
+media=()
+player_options=()
+display_options=()
+software=false
+check=false
+device=
+
+add_media() {
+    # A leading dash belongs to an explicit local path after vision's --.
+    case $1 in
+        -*) media+=("./$1") ;;
+        *) media+=("$1") ;;
+    esac
+}
+
+while (( $# )); do
+    option=$1
+    case $option in
+        -h|--help) usage; exit 0 ;;
+        -V|--version) printf 'vision %s\n' "$version"; exit 0 ;;
+        --check) check=true ;;
+        --software) software=true ;;
+        --loop) player_options+=(--loop-playlist=inf) ;;
+        --shuffle|--mute) player_options+=("$option=yes") ;;
+        --)
+            shift
+            for path in "$@"; do add_media "$path"; done
+            break
+            ;;
+        --connector|--device|--mode|--slideshow|--start|--playlist|--sub-file|--audio-file|--hwdec|--log-file|\
+        --connector=*|--device=*|--mode=*|--slideshow=*|--start=*|--playlist=*|--sub-file=*|--audio-file=*|--hwdec=*|--log-file=*)
+            if [[ $option == *=* ]]; then
+                value=${option#*=}
+                option=${option%%=*}
+            else
+                [[ $# -ge 2 && $2 != --* ]] || fail "$option requires a value. See vision --help."
+                value=$2
+                shift
+            fi
+            [[ -n $value ]] || fail "$option requires a value. See vision --help."
+            case $option in
+                --connector|--mode)
+                    display_options+=("--drm-${option#--}=$value")
+                    ;;
+                --device)
+                    device=$value
+                    display_options+=("--drm-device=$value")
+                    ;;
+                --slideshow)
+                    [[ $value =~ ^([0-9]+([.][0-9]+)?|[.][0-9]+)$ && $value == *[1-9]* ]] ||
+                        fail '--slideshow requires a positive number of seconds.'
+                    player_options+=("--image-display-duration=$value")
+                    ;;
+                --start)
+                    [[ $value =~ ^([0-9]+:){0,2}[0-9]+([.][0-9]+)?$ ]] ||
+                        fail '--start requires seconds, MM:SS, or HH:MM:SS.'
+                    player_options+=("--start=$value")
+                    ;;
+                --playlist) media+=("--playlist=$value") ;;
+                *) player_options+=("$option=$value") ;;
+            esac
+            ;;
+        -*) fail "unknown option $option. See vision --help." ;;
+        *) add_media "$option" ;;
+    esac
+    shift
+done
+
+command -v mpv >/dev/null || fail 'mpv 0.40 or later is required.'
+mpv_version=$(mpv --no-config --version) || fail 'could not run mpv.'
+if [[ $mpv_version =~ ^mpv[[:space:]]+v?([0-9]+)\.([0-9]+) ]]; then
+    (( BASH_REMATCH[1] > 0 || BASH_REMATCH[2] >= 40 )) || fail 'mpv 0.40 or later is required.'
+else
+    fail 'could not determine the mpv version.'
+fi
+
+console=$(tty 2>/dev/null) || console=
+active_console=
+if [[ -r /sys/class/tty/tty0/active ]]; then
+    read -r active_console < /sys/class/tty/tty0/active || true
+fi
+
+if $check; then
+    printf 'vision %s\n%s\n' "$version" "${mpv_version%%$'\n'*}"
+    printf 'Input terminal: %s\nActive Linux console: %s\n' "${console:-none}" "${active_console:-unknown}"
+
+    outputs=$(mpv --no-config --vo=help)
+    contexts=$(mpv --no-config --gpu-context=help)
+    drm_entry=$'(^|\n)[[:blank:]]+drm[[:blank:]]'
+    if [[ $outputs =~ $drm_entry ]]; then
+        printf 'Software KMS renderer: available\n'
+    else
+        printf 'Software KMS renderer: unavailable\n'
+    fi
+    if [[ $contexts =~ $drm_entry ]]; then
+        printf 'DRM/EGL context: available\n'
+    else
+        printf 'DRM/EGL context: unavailable\n'
+    fi
+    [[ $outputs =~ $drm_entry || $contexts =~ $drm_entry ]] || fail 'this mpv build lacks DRM/KMS output.'
+
+    shopt -s nullglob
+    cards=(/dev/dri/card[0-9]*)
+    if [[ -n $device ]]; then cards=("$device"); fi
+    accessible=false
+    for card in "${cards[@]}"; do
+        if [[ -c $card && -r $card && -w $card ]]; then
+            printf 'DRM device: %s (accessible)\n' "$card"
+            accessible=true
+        else
+            printf 'DRM device: %s (inaccessible)\n' "$card"
+        fi
+    done
+    $accessible || fail 'no accessible DRM card. Try from an active local login session.'
+    mpv --no-config "${display_options[@]}" --drm-connector=help
+    printf 'Display ownership is checked when playback starts.\n'
+    exit 0
+fi
+
+[[ $console =~ ^/dev/tty[1-9][0-9]?$ ]] ||
+    fail 'playback needs a Linux virtual console. Switch to a local text console (often Ctrl+Alt+F3), log in, and run vision there.'
+[[ -z $active_console || $console == "/dev/$active_console" ]] ||
+    fail "$console is inactive. Switch to it before starting playback."
+
+launcher=$(readlink -f -- "${BASH_SOURCE[0]}") || fail 'could not resolve the launcher path.'
+script=${launcher%/*}/vision.lua
+[[ -r $script ]] || fail "cannot read $script. Keep vision.lua next to the vision launcher."
+
+if $software; then
+    renderer=(--vo=drm --profile=sw-fast)
+else
+    renderer=(--vo=gpu-next,gpu,drm --gpu-context=drm --gpu-api=opengl)
+fi
+
+exec mpv --no-config --load-scripts=no --script="$script" \
+    --osc=no --load-stats-overlay=no --load-positioning=no --load-commands=no --load-select=no \
+    --input-builtin-bindings=no --quiet --msg-level=all=warn --osd-on-seek=no \
+    --screenshot-format=png --screenshot-template=vision-%n \
+    --idle=yes --force-window=immediate --image-display-duration=inf \
+    "${renderer[@]}" "${display_options[@]}" "${player_options[@]}" "${media[@]}"
