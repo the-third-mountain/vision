@@ -7,13 +7,14 @@ usage() {
     cat <<'EOF'
 Usage: vision [options] [file, directory, or URL ...]
 
-Play images and videos on the active Linux virtual console. Run vision
-without media to open the player, or press ? during playback for keys.
+Play images and videos fullscreen on a Linux console, in a YHWH console
+shell, or on X11. Run vision without media to open the player, or press ?
+during playback for keys.
 
-  --software          Use the software KMS renderer
-  --connector NAME    Choose a display connector, such as HDMI-A-1
-  --device PATH       Choose a DRM device, such as /dev/dri/card0
-  --mode MODE         Display mode (preferred, highest, or WxH[@Hz])
+  --software          Use the software renderer for the current display
+  --connector NAME    Choose a KMS connector, such as HDMI-A-1
+  --device PATH       Choose a KMS device, such as /dev/dri/card0
+  --mode MODE         KMS display mode (preferred, highest, or WxH[@Hz])
   --loop              Repeat the playlist
   --shuffle           Shuffle the playlist
   --slideshow SEC     Advance still images after SEC seconds
@@ -24,7 +25,7 @@ without media to open the player, or press ? during playback for keys.
   --audio-file FILE   Load an external audio track
   --hwdec MODE        Set mpv hardware decoding, such as auto or no
   --log-file FILE     Save the mpv playback log
-  --check             Show console and DRM diagnostics
+  --check             Show display and renderer diagnostics
   -V, --version       Print the vision version
   -h, --help          Show this help
   --                  Treat following arguments as media paths
@@ -112,18 +113,69 @@ else
     fail 'could not determine the mpv version.'
 fi
 
-console=$(tty 2>/dev/null) || console=
+# Find the terminal hosting the pane. The kernel records each process's
+# controlling terminal even when its standard streams have been redirected.
+yhwh_console() {
+    local pid=$$ record parent tty_number pane_tty=
+    local vt_base=$((4 << 8)) # Linux virtual consoles have major 4 and minors 1–63.
+    while (( pid > 1 )) && IFS= read -r record 2>/dev/null < "/proc/$pid/stat"; do
+        read -r _ parent _ _ tty_number _ <<< "${record##*) }"
+        if [[ -z $pane_tty ]]; then
+            (( tty_number != 0 )) || return 1
+            pane_tty=$tty_number
+        elif (( tty_number != 0 && tty_number != pane_tty )); then
+            (( tty_number > vt_base && tty_number < vt_base + 64 )) || return 1
+            printf '/dev/tty%d\n' "$((tty_number - vt_base))"
+            return 0
+        fi
+        pid=$parent
+    done
+    return 1
+}
+
+terminal=$(tty 2>/dev/null) || terminal=
+console=
+if [[ $terminal =~ ^/dev/tty[1-9][0-9]?$ ]]; then
+    console=$terminal
+elif [[ ${YHWH_INTERFACE:-} == tty && $terminal =~ ^/dev/pts/[0-9]+$ ]]; then
+    console=$(yhwh_console) || console=
+fi
+
 active_console=
 if [[ -r /sys/class/tty/tty0/active ]]; then
     read -r active_console < /sys/class/tty/tty0/active || true
 fi
 
+backend=
+if [[ -n $console ]]; then
+    backend=KMS
+elif [[ -n ${DISPLAY:-} ]]; then
+    backend=X11
+fi
+if [[ $backend == X11 && ${#display_options[@]} != 0 ]]; then
+    fail '--connector, --device, and --mode require a Linux console with DRM/KMS.'
+fi
+
 if $check; then
     printf 'vision %s\n%s\n' "$version" "${mpv_version%%$'\n'*}"
-    printf 'Input terminal: %s\nActive Linux console: %s\n' "${console:-none}" "${active_console:-unknown}"
+    printf 'Input terminal: %s\nHost Linux console: %s\nActive Linux console: %s\n' \
+        "${terminal:-none}" "${console:-none}" "${active_console:-unknown}"
+    printf 'Display backend: %s\n' "${backend:-none}"
 
     outputs=$(mpv --no-config --vo=help)
     contexts=$(mpv --no-config --gpu-context=help)
+    if [[ $backend == X11 ]]; then
+        x11_entry=$'(^|\n)[[:blank:]]+x11[[:blank:]]'
+        x11egl_entry=$'(^|\n)[[:blank:]]+x11egl[[:blank:]]'
+        if $software; then
+            [[ $outputs =~ $x11_entry ]] || fail 'this mpv build lacks software X11 output.'
+        else
+            [[ $outputs =~ $x11_entry || $contexts =~ $x11egl_entry ]] || fail 'this mpv build lacks X11 output.'
+        fi
+        printf 'X11 display: %s\nThe display connection is checked when playback starts.\n' "$DISPLAY"
+        exit 0
+    fi
+
     drm_entry=$'(^|\n)[[:blank:]]+drm[[:blank:]]'
     if [[ $outputs =~ $drm_entry ]]; then
         printf 'Software KMS renderer: available\n'
@@ -155,20 +207,30 @@ if $check; then
     exit 0
 fi
 
-[[ $console =~ ^/dev/tty[1-9][0-9]?$ ]] ||
-    fail 'playback needs a Linux virtual console. Switch to a local text console (often Ctrl+Alt+F3), log in, and run vision there.'
-[[ -z $active_console || $console == "/dev/$active_console" ]] ||
-    fail "$console is inactive. Switch to it before starting playback."
-
 launcher=$(readlink -f -- "${BASH_SOURCE[0]}") || fail 'could not resolve the launcher path.'
 script=${launcher%/*}/vision.lua
 [[ -r $script ]] || fail "cannot read $script. Keep vision.lua next to the vision launcher."
 
-if $software; then
-    renderer=(--vo=drm --profile=sw-fast)
-else
-    renderer=(--vo=gpu-next,gpu,drm --gpu-context=drm --gpu-api=opengl)
-fi
+case $backend in
+    KMS)
+        [[ -z $active_console || $console == "/dev/$active_console" ]] ||
+            fail "$console is inactive. Switch to it before starting playback."
+        if $software; then
+            renderer=(--vo=drm --profile=sw-fast)
+        else
+            renderer=(--vo=gpu-next,gpu,drm --gpu-context=drm --gpu-api=opengl)
+        fi
+        ;;
+    X11)
+        if $software; then
+            renderer=(--vo=x11 --profile=sw-fast)
+        else
+            renderer=(--vo=gpu-next,gpu,x11 --gpu-context=x11egl --gpu-api=opengl)
+        fi
+        renderer+=(--fs --input-terminal=no)
+        ;;
+    *) fail 'playback needs an active Linux console or an X11 display.' ;;
+esac
 
 exec mpv --no-config --load-scripts=no --script="$script" \
     --osc=no --load-stats-overlay=no --load-positioning=no --load-commands=no --load-select=no \
