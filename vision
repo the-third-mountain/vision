@@ -232,7 +232,12 @@ case $backend in
     *) fail 'playback needs an active Linux console or an X11 display.' ;;
 esac
 
-exec mpv --no-config --load-scripts=no --script="$script" \
+runner=(mpv)
+if [[ $backend == KMS && -n ${YHWH_CONSOLE_LAUNCHER:-} && -S ${YHWH_TTY_SOCKET:-} ]]; then
+    runner=("$YHWH_CONSOLE_LAUNCHER" console -- mpv)
+fi
+
+exec "${runner[@]}" --no-config --load-scripts=no --script="$script" \
     --osc=no --load-stats-overlay=no --load-positioning=no --load-commands=no --load-select=no \
     --input-builtin-bindings=no --quiet --msg-level=all=warn --osd-on-seek=no \
     --screenshot-format=png --screenshot-template=vision-%n \

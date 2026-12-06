@@ -1,10 +1,10 @@
 # vision
 
-Full-screen image and video playback on a Linux virtual console. `vision` uses mpv to decode media and DRM/KMS to draw directly to the display. A keyboard-driven overlay provides playback, seek, volume, playlist and track controls without X11 or Wayland.
+Full-screen image and video playback from a Linux virtual console, a YHWH Shaddai shell, or an X11 desktop. `vision` uses mpv for playback and provides the same keyboard-driven overlay for seek, volume, playlist, and track controls.
 
 ## Run
 
-Use Bash and mpv 0.40 or later with DRM and Lua support. From an active Linux virtual console such as `/dev/tty3`, run `./vision` in this directory. You can also link the launcher into a directory on your `PATH`.
+Use Bash and mpv 0.40 or later with Lua and support for either DRM or X11. Run `./vision` from the active Linux console, its Shaddai shell, or an X11 session such as Binnamon. You can also link the launcher into a directory on your `PATH`.
 
 ```sh
 mkdir -p ~/.local/bin
@@ -55,7 +55,7 @@ Modifier keys depend on the console keymap. Plain arrows provide seek and volume
 
 | Option | Purpose |
 | --- | --- |
-| `--software` | Use software rendering through DRM/KMS |
+| `--software` | Use software rendering on the current display |
 | `--device PATH` | Select a KMS card such as `/dev/dri/card1` |
 | `--connector NAME` | Select an output such as `HDMI-A-1` |
 | `--mode MODE` | Set a display mode such as `preferred` or `1920x1080@60` |
@@ -72,6 +72,8 @@ Modifier keys depend on the console keymap. Plain arrows provide seek and volume
 
 ## Display troubleshooting
 
-Launch from the active local virtual console on the display you want to use. The session needs access to the DRM card and permission to become DRM master. Run `vision --check` to see the detected DRM devices and connectors. For software scaling and decoding through KMS, run `vision --software movie.mkv`.
+On a Linux console, the session needs access to the DRM card and permission to become DRM master. Run `vision --check` to see the detected host console, display backend, and available renderers. For software rendering, run `vision --software movie.mkv`.
+
+In Shaddai, `q` returns to the shell and restores the graphical workspace. Quit playback before switching VTs when you started `vision` from a Shaddai pane. mpv needs a direct console for VT switching during playback.
 
 Use `--device` and `--connector` to choose the card and monitor on multi-GPU or multi-display systems. mpv can list connectors and modes with `mpv --no-config --drm-connector=help` and `mpv --no-config --drm-mode=help`. [mpv video output documentation](https://mpv.io/manual/stable/#video-output-drivers)
