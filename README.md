@@ -33,6 +33,7 @@ Stills stay open until you move to another item. In a mixed queue, videos advanc
 | `Shift+←` / `Shift+→` | Seek 3 seconds |
 | `Ctrl+←` / `Ctrl+→` | Seek 60 seconds |
 | `↑` / `↓` or `Ctrl+↑` / `Ctrl+↓` | Change volume in video playback |
+| Scroll up / down over the video | Raise / lower volume |
 | `m` | Toggle mute |
 | `+` / `-` / `=` | Change or reset playback speed, or zoom or reset a still |
 | Arrow keys on a zoomed still | Pan |

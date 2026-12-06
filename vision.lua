@@ -26,6 +26,7 @@ local shortcuts = {
     {"Shift / Ctrl + Left or Right", "Seek 3 seconds / 1 minute"},
     {"Up / Down", "Volume / pan a zoomed image"},
     {"Ctrl + Up or Down / m", "Volume / mute"},
+    {"Wheel up / down", "Volume"},
     {"+ / − / =", "Change or reset speed / image zoom"},
     {"f / r", "Fit or fill / rotate 90°"},
     {"e / E", "Frame forward / back"},
@@ -496,6 +497,8 @@ bind("UP", "up", function() arrow("y", -1) end, true)
 bind("DOWN", "down", function() arrow("y", 1) end, true)
 bind("Ctrl+UP", "volume-up", function() volume(5) end, true)
 bind("Ctrl+DOWN", "volume-down", function() volume(-5) end, true)
+bind("WHEEL_UP", "wheel-volume-up", function() volume(5) end, true)
+bind("WHEEL_DOWN", "wheel-volume-down", function() volume(-5) end, true)
 bind("Shift+LEFT", "short-back", function() if not is_image() then seek(-3, "relative") end end, true)
 bind("Shift+RIGHT", "short-forward", function() if not is_image() then seek(3, "relative") end end, true)
 bind("Ctrl+LEFT", "long-back", function() if not is_image() then seek(-60, "relative") end end, true)
