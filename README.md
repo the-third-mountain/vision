@@ -4,7 +4,7 @@ Full-screen image and video playback from a Linux virtual console, a YHWH Shadda
 
 ## Run
 
-Use Bash and mpv 0.40 or later with Lua and support for either DRM or X11. Run `./vision` from the active Linux console, its Shaddai shell, or an X11 session such as Binnamon. You can also link the launcher into a directory on your `PATH`.
+Use Bash and mpv 0.40 or later with Lua and support for either DRM or X11. Run `./vision` from the active Linux console, its Shaddai shell, or an X11 session such as Benammon. You can also link the launcher into a directory on your `PATH`.
 
 ```sh
 mkdir -p ~/.local/bin
