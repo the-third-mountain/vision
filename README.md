@@ -8,7 +8,7 @@ Use Bash and mpv 0.40 or later with Lua and support for either DRM or X11. Run `
 
 ```sh
 mkdir -p ~/.local/bin
-ln -s "$HOME/src/root/src/the-third-mountain/vision/vision" ~/.local/bin/vision
+ln -s "$HOME/root/src/the-third-mountain/vision/vision" ~/.local/bin/vision
 ```
 
 ```sh
